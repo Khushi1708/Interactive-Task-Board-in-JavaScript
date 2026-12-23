@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Task board</title>
+<meta name="claude:search" content="A to-do list where you add, edit, complete, delete and filter tasks, saved in your browser. Simple blue and white design, also called a task board or to-do app.">
+<style>
+:root{color-scheme:light;--bg:#eef1fb;--card:#fff;--ink:#18213d;--accent:#2f4bd8;--on:#fff;box-sizing:border-box;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#10142a;--card:#1b2140;--ink:#e9ecfa;--accent:#9dadff;--on:#10142a}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#10142a;--card:#1b2140;--ink:#e9ecfa;--accent:#9dadff;--on:#10142a}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.5 system-ui,sans-serif}
+main{width:min(100% - 2rem,36rem);margin:2rem auto}
+form,.filters,li{display:flex;gap:.5rem;align-items:center}
+input[type=text]{flex:1;min-width:0;font:inherit;padding:.6rem;border:2px solid var(--accent);border-radius:6px;background:var(--card);color:var(--ink)}
+button{font:inherit;padding:.5rem .8rem;border:2px solid var(--accent);border-radius:6px;background:transparent;color:var(--ink);cursor:pointer}
+button[type=submit],button[aria-pressed=true]{background:var(--accent);color:var(--on)}
+:focus-visible{outline:3px solid #e8890c;outline-offset:2px}
+.filters{margin:1rem 0}
+ul{list-style:none;padding:0}
+li{flex-wrap:wrap;background:var(--card);padding:.75rem;border-radius:8px;margin-bottom:.5rem}
+li span{flex:1;min-width:8rem;overflow-wrap:anywhere}
+li.done span{text-decoration:line-through;opacity:.65}
+input[type=checkbox]{width:1.25rem;height:1.25rem}
+</style>
+</head>
+<body>
+<main>
+<h1>Task board</h1>
+<form id="form">
+ <input type="text" id="input" aria-label="New task" placeholder="What needs doing?" maxlength="200" required>
+ <button type="submit">Add task</button>
+</form>
+<div class="filters" role="group" aria-label="Filter tasks">
+ <button type="button" data-filter="all" aria-pressed="true">All</button>
+ <button type="button" data-filter="active" aria-pressed="false">Active</button>
+ <button type="button" data-filter="done" aria-pressed="false">Done</button>
+</div>
+<ul id="list"></ul>
+<p id="status" role="status"></p>
+</main>
+<script>
+const KEY = 'task-board';
+const $ = id => document.getElementById(id);
+let tasks = [], filter = 'all', editing = null, warning = '';
+
+try {
+  const saved = JSON.parse(localStorage.getItem(KEY));
+  if (Array.isArray(saved)) tasks = saved;
+} catch { warning = 'Saved tasks could not be loaded. '; }
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(tasks)); warning = ''; }
+  catch { warning = 'This browser could not save your changes. '; }
+}
+
+function el(tag, props) { return Object.assign(document.createElement(tag), props); }
+
+function render() {
+  const shown = tasks.filter(t => filter === 'all' || (filter === 'done') === t.done);
+  $('list').replaceChildren(...shown.map(row));
+  const left = tasks.filter(t => !t.done).length;
+  $('status').textContent = warning + (shown.length ? left + ' left to do' : 'No tasks to show.');
+}
+
+function row(task) {
+  const li = el('li', { className: task.done ? 'done' : '' });
+  li.dataset.id = task.id;
+  if (task.id === editing) {
+    const input = el('input', { type: 'text', value: task.text, maxLength: 200 });
+    input.setAttribute('aria-label', 'Edit task');
+    li.append(input, button('save', 'Save'), button('cancel', 'Cancel'));
+  } else {
+    const box = el('input', { type: 'checkbox', checked: task.done });
+    box.dataset.action = 'toggle';
+    box.setAttribute('aria-label', 'Done: ' + task.text);
+    li.append(box, el('span', { textContent: task.text }), button('edit', 'Edit'), button('delete', 'Delete'));
+  }
+  return li;
+}
+
+function button(action, label) {
+  const b = el('button', { type: 'button', textContent: label });
+  b.dataset.action = action;
+  return b;
+}
+
+function act(id, action) {
+  const task = tasks.find(t => t.id === id);
+  if (action === 'toggle') task.done = !task.done;
+  if (action === 'delete') tasks = tasks.filter(t => t !== task);
+  if (action === 'save') {
+    const text = $('list').querySelector('[type=text]').value.trim();
+    if (!text) return;
+    task.text = text;
+  }
+  editing = action === 'edit' ? id : null;
+  if (action !== 'edit' && action !== 'cancel') save();
+  render();
+  // keep keyboard focus after the list is redrawn
+  const li = $('list').querySelector('[data-id="' + id + '"]');
+  const target = li && li.querySelector(action === 'edit' ? '[type=text]' : action === 'toggle' ? '[type=checkbox]' : '[data-action=edit]');
+  (target || $('input')).focus();
+}
+
+$('form').addEventListener('submit', e => {
+  e.preventDefault();
+  const text = $('input').value.trim();
+  if (!text) return;
+  tasks.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text, done: false });
+  e.target.reset();
+  editing = null;
+  save();
+  render();
+});
+
+$('list').addEventListener('click', e => {
+  const action = e.target.dataset.action;
+  if (action) act(e.target.closest('li').dataset.id, action);
+});
+
+$('list').addEventListener('keydown', e => {
+  if (e.target.type !== 'text') return;
+  const id = e.target.closest('li').dataset.id;
+  if (e.key === 'Enter') { e.preventDefault(); act(id, 'save'); }
+  if (e.key === 'Escape') act(id, 'cancel');
+});
+
+document.querySelector('.filters').addEventListener('click', e => {
+  if (!e.target.dataset.filter) return;
+  filter = e.target.dataset.filter;
+  editing = null;
+  for (const b of e.currentTarget.children) b.setAttribute('aria-pressed', b === e.target);
+  render();
+});
+
+render();
+</script>
+</body>
+</html>
